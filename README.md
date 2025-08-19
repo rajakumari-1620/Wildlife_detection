@@ -1,2 +1,26 @@
-# Wildlife_detection
-The Wildlife Detection System monitors and identifies animal movements in real time using sensors and cameras. It employs PIR sensors, Raspberry Pi/ESP32-CAM, and machine learning models for accurate detection. The system sends alerts to prevent crop damage, ensure human safety, and support wildlife conservation.
+# 🦉 Wildlife Detection System using Raspberry Pi & YOLO
+
+This project detects wildlife using a Raspberry Pi, PIR sensor, and Pi Camera with a YOLO object detection model.  
+Detected animals are saved with bounding boxes for monitoring and research.
+
+---
+
+## ⚙️ Features
+- Motion detection using PIR sensor
+- Real-time animal detection with YOLO
+- Saves captured images automatically
+- Detects animals like elephants, zebras, bears (can be extended)
+
+---
+
+## 🛠️ Hardware Requirements
+- Raspberry Pi 4
+- PIR Motion Sensor
+- Pi Camera Module
+
+---
+
+## 💻 Software Requirements
+```bash
+pip install -r requirements.txt
+

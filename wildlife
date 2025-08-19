@@ -1,0 +1,137 @@
+import os
+import cv2
+import numpy as np
+import RPi.GPIO as GPIO
+from picamera.array import PiRGBArray
+from picamera import PiCamera
+import time
+
+# Setup GPIO for PIR sensor
+PIR_PIN = 17  # GPIO pin number for PIR sensor
+GPIO.setmode(GPIO.BCM)
+GPIO.setup(PIR_PIN, GPIO.IN)
+
+# Load YOLO model using OpenCV DNN
+model_cfg = "/home/pi/Desktop/yolov3-tiny.cfg"  # Update path as needed
+model_weights = "/home/pi/Desktop/yolov3-tiny.weights"  # Update path as needed
+net = cv2.dnn.readNetFromDarknet(model_cfg, model_weights)
+
+# Initialize PiCamera
+camera = PiCamera()
+camera.resolution = (640, 480)  # Adjust resolution if needed
+camera.framerate = 30
+raw_capture = PiRGBArray(camera, size=(640, 480))
+
+# Allow camera to warm up
+time.sleep(2)
+
+# Load YOLO class labels
+with open("/home/pi/Desktop/coco.names", "r") as f:
+    class_names = f.read().strip().split("\n")
+
+# Create a directory to save detected animal images
+save_folder = r"/home/pi/Desktop/detected_images"  # Adjust the path
+os.makedirs(save_folder, exist_ok=True)
+image_count = 0  # Image counter
+
+# Set up OpenCV DNN parameters
+conf_threshold = 0.3  # Confidence threshold
+nms_threshold = 0.4  # Non-maximum suppression threshold
+
+# Loop over the frames
+try:
+    while True:
+        if GPIO.input(PIR_PIN):  # Check if motion is detected
+            print("Motion detected!")
+
+            for frame in camera.capture_continuous(raw_capture, format="bgr", use_video_port=True):
+                image = frame.array  # Capture frame from PiCamera
+                height, width = image.shape[:2]
+
+                # Create blob from the image for YOLO input
+                blob = cv2.dnn.blobFromImage(image, 1/255.0, (320, 320), swapRB=True, crop=False)
+                net.setInput(blob)
+
+                # Forward pass through the network
+                layer_names = net.getLayerNames()
+                output_layer_indices = net.getUnconnectedOutLayers()
+                if isinstance(output_layer_indices, np.ndarray):
+                    output_layer_indices = output_layer_indices.flatten().tolist()
+
+                output_layers = [layer_names[i - 1] for i in output_layer_indices]
+                detections = net.forward(output_layers)
+
+                boxes = []
+                confidences = []
+                class_ids = []
+                animal_detected = False
+
+                # Process detections
+                for output in detections:
+                    for detection in output:
+                        scores = detection[5:]
+                        class_id = np.argmax(scores)
+                        confidence = scores[class_id]
+
+                        # Debugging: Print confidence and class ID
+                        print(f"Detected class ID: {class_id}, Confidence: {confidence:.2f}")
+
+                        # Filter out weak detections
+                        if confidence > conf_threshold:
+                            box = detection[0:4] * np.array([width, height, width, height])
+                            centerX, centerY, w, h = box.astype("int")
+
+                            x = int(centerX - (w / 2))
+                            y = int(centerY - (h / 2))
+
+                            boxes.append([x, y, int(w), int(h)])
+                            confidences.append(float(confidence))
+                            class_ids.append(class_id)
+
+                # Apply non-maximum suppression to suppress overlapping boxes
+                indices = cv2.dnn.NMSBoxes(boxes, confidences, conf_threshold, nms_threshold)
+
+                # Draw bounding boxes and labels on the image
+                if indices is not None and len(indices) > 0:
+                    indices = indices.flatten()  # Flatten if not empty
+                    for i in indices:
+                        x, y, w, h = boxes[i]
+                        class_name = class_names[class_ids[i]]
+                        confidence = confidences[i]
+
+                        if class_name in ["zebra", "elephant", "bear"]:  # Add the animals you want to detect
+                            animal_detected = True
+                            label = f"{class_name}: {confidence:.2f}"
+                            cv2.rectangle(image, (x, y), (x + w, y + h), (0, 255, 0), 2)
+                            cv2.putText(image, label, (x, y - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 0, 0), 2)
+
+                # Save image if an animal is detected
+                if animal_detected:
+                    image_path = os.path.join(save_folder, f"animal_{image_count}.jpg")
+                    cv2.imwrite(image_path, image)
+                    print(f"Saved {image_path}")
+                    image_count += 1
+
+                # Display the image with detections
+                cv2.imshow("Animal Detection", image)
+
+                # Clear the stream for the next frame
+                raw_capture.truncate(0)
+
+                # Exit on 'q' key
+                if cv2.waitKey(1) & 0xFF == ord('q'):
+                    break
+
+            # Clear the raw_capture after processing the frame
+            raw_capture.truncate(0)
+
+        # Optional: Sleep for a short duration to prevent excessive processing
+        time.sleep(0.1)
+
+except KeyboardInterrupt:
+    print("Program interrupted. Exiting...")
+
+# Cleanup
+cv2.destroyAllWindows()
+camera.close()
+GPIO.cleanup()  # Cleanup GPIO
